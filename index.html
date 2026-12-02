@@ -20,10 +20,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","
 .brand b i{color:var(--gold)}
 /* 輸入區 */
 .rows{margin:18px 0 8px;display:grid;gap:10px}
-.pick{background:var(--card);border:1px solid var(--line);padding:14px 18px 16px;display:grid;grid-template-columns:.8fr 2.1fr .7fr .85fr .65fr .7fr 34px;gap:10px 12px;align-items:end}
+.pick{background:var(--card);border:1px solid var(--line);padding:14px 18px 16px;display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 34px;gap:10px 12px;align-items:end}
 .pick .no{grid-column:1/-1;font-size:12.5px;letter-spacing:.15em;color:var(--gold);margin-bottom:-4px}
 .pick label{display:block;font-size:12.5px;color:var(--dim);margin-bottom:4px}
 .pick select,.pick input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:2px}
+.pick input[readonly]{background:#f7f4ee;color:var(--dim)}
 .pick select:focus,.pick input:focus{outline:2px solid var(--gold-bg);border-color:var(--gold)}
 .pick .unit{position:relative}
 .pick .unit span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:13px;pointer-events:none}
@@ -136,8 +137,8 @@ body.brief .detail{display:none}
 body.brief .brief-note{display:block}
 .legal{margin-top:34px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
 .empty{color:var(--dim);padding:40px 0;text-align:center}
-@media (min-width:761px) and (max-width:1100px){
- .pick{grid-template-columns:1fr 1fr 1fr 1fr 34px}
+@media (min-width:761px){
+ .pick .co-cell{grid-column:span 2}
  .pick .pr-cell{grid-column:span 4}
 }
 @media (max-width:760px){
@@ -226,7 +227,14 @@ body.brief .brief-note{display:block}
    if (p.noSum) return (o.x && o.x.plan ? o.x.plan + ' 計劃' : '依計劃');
    return (p.sumField ? p.sumField.label.replace(/（.*）/, '') + ' ' : '') + nf(o.sum);
  }
- function nowText(o){ return '第 ' + o.year + ' 年' + (o.age != null ? '・' + o.age + ' 歲' : '') }
+ function nowText(o){ return '第 ' + o.year + ' 年' + (o.age != null ? '・' + o.age + ' 歲' : '') + (o.start ? '（' + o.start.replace(/-/g,'/') + ' 投保' + (o.notYet ? '，尚未生效' : '') + '）' : '') }
+ /* 依投保日（契約生效日）算目前是第幾個保單年度；沒填或日期不對就回傳 null */
+ function startInfo(ds){
+   if (!ds) return null; var d = new Date(ds + 'T00:00:00'); if (isNaN(d)) return null;
+   var n = new Date(), y = n.getFullYear() - d.getFullYear();
+   if (n.getMonth() < d.getMonth() || (n.getMonth() === d.getMonth() && n.getDate() < d.getDate())) y--;
+   return { year: Math.max(1, y + 1), notYet: d > n };
+ }
  function payText(x){ return x.payYears ? x.payYears + ' 年' : (x.o.x && x.o.x.pay) ? x.o.x.pay + ' 年' : (x.p.payLabel || '依保單') }
 
  var seq = 0;
@@ -240,19 +248,27 @@ body.brief .brief-note{display:block}
      + '<div class="wide pr-cell"><label for="pr'+id+'">商品</label><select class="f-prod" id="pr'+id+'"></select></div>'
      + '<div class="sum-cell"><label for="su'+id+'" class="sum-l">保額</label><div class="unit"><input class="f-sum" id="su'+id+'" type="number" min="0" step="1" inputmode="decimal"><span class="sum-u">萬</span></div></div>'
      + '<div><label for="pm'+id+'">主約年繳保費</label><div class="unit"><input class="f-prem" id="pm'+id+'" type="number" min="0" step="100" inputmode="numeric" placeholder="選填"><span>元</span></div></div>'
-     + '<div><label for="yr'+id+'">目前第幾年</label><div class="unit"><input class="f-year" id="yr'+id+'" type="number" min="1" max="90" step="1" inputmode="numeric"><span>年</span></div></div>'
      + '<div><label for="ag'+id+'">被保險人年齡</label><div class="unit"><input class="f-age" id="ag'+id+'" type="number" min="0" max="110" step="1" inputmode="numeric" placeholder="選填"><span>歲</span></div></div>'
+     + '<div><label for="st'+id+'">投保日期</label><input class="f-start" id="st'+id+'" type="date" title="選填；還沒投保就留空。填了會自動算出目前第幾年"></div>'
+     + '<div><label for="yr'+id+'">目前第幾年</label><div class="unit"><input class="f-year" id="yr'+id+'" type="number" min="1" max="90" step="1" inputmode="numeric"><span>年</span></div></div>'
      + '<div class="del-cell"><button type="button" class="del" aria-label="刪除這張保單" title="刪除這張保單">×</button></div>'
      + '<div class="ext"></div>';
    $('rows').appendChild(div);
-   var prod = div.querySelector('.f-prod');
+   var prod = div.querySelector('.f-prod'), yr = div.querySelector('.f-year'), st = div.querySelector('.f-start');
+   function syncYear(){
+     var si = startInfo(st.value);
+     yr.readOnly = !!si; yr.title = si ? '依投保日期自動計算；要手動輸入請先清除投保日期' : '';
+     if (si) yr.value = si.year;
+   }
+   st.addEventListener('input', function(){ if (!st.value) yr.value = (P[+prod.value] || {defaults:{year:1}}).defaults.year; syncYear(); render(); });
+   st.addEventListener('change', function(){ syncYear(); render(); });
    function fillProd(){ var first = P.findIndex(function(p){return p.company===div.querySelector('.f-co').value}); prod.innerHTML = prodOptions(div.querySelector('.f-co').value, first); defaults(); }
    function defaults(){
      var p = P[+prod.value]; if (!p) return;
      var sf = p.sumField || { label:'保額', unit:'萬' };
      div.querySelector('.sum-l').textContent = sf.label; div.querySelector('.sum-u').textContent = sf.unit;
      div.querySelector('.sum-cell').style.display = p.noSum ? 'none' : '';
-     div.querySelector('.f-sum').value = p.defaults.sumWan; div.querySelector('.f-year').value = p.defaults.year; div.querySelector('.f-prem').value = '';
+     div.querySelector('.f-sum').value = p.defaults.sumWan; yr.value = p.defaults.year; syncYear(); div.querySelector('.f-prem').value = '';
      var ext = div.querySelector('.ext');
      ext.innerHTML = (p.extra || []).map(function(e,j){
        var fid = 'x'+id+'_'+j;
@@ -277,13 +293,14 @@ body.brief .brief-note{display:block}
      var p = P[+r.querySelector('.f-prod').value];
      var sum = Math.max(0, +r.querySelector('.f-sum').value || 0) * ((p.sumField && p.sumField.mult) || 10000);
      var prem = Math.max(0, +r.querySelector('.f-prem').value || 0);
-     var year = Math.max(1, Math.floor(+r.querySelector('.f-year').value || 1));
+     var start = r.querySelector('.f-start').value, si = startInfo(start);
+     var year = si ? si.year : Math.max(1, Math.floor(+r.querySelector('.f-year').value || 1));
      var x = {};
      r.querySelectorAll('.f-x').forEach(function(i){ x[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.tagName === 'SELECT' ? i.value : Math.max(0, +i.value || 0) });
      var av = r.querySelector('.f-age').value, age = av === '' ? null : Math.max(0, Math.floor(+av));
      var ended = age != null && p.endAge != null && age >= p.endAge;
      var c = p.calc({sum:sum, premium:prem, year:year, payYears:p.defaults.payYears, x:x, age:age});
-     return { p:p, o:{c:c, f:nf, sum:sum, year:year, premium:prem, x:x, age:age, ended:ended}, payYears:p.defaults.payYears };
+     return { p:p, o:{c:c, f:nf, sum:sum, year:year, premium:prem, x:x, age:age, ended:ended, start:si ? start : '', notYet:!!(si && si.notYet)}, payYears:p.defaults.payYears };
    });
  }
 
