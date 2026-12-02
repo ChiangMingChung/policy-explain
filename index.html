@@ -129,7 +129,12 @@ td.nil{color:#c9c2b4;font-weight:400}
 .ios-hint button{background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:4px 6px;cursor:pointer}
 @media (display-mode: standalone){ .page{padding-top:calc(20px + env(safe-area-inset-top))} }
 /* 精簡版 */
-.tools-r{display:flex;align-items:center;gap:14px}
+.tools-r,.tools-l{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tools-l{gap:8px}
+.btn.sm{padding:8px 14px;letter-spacing:.05em}
+.loaded{margin:10px 0 0;padding:8px 14px;background:var(--gold-bg);border:1px solid #ead9b4;font-size:13.5px;display:flex;gap:10px;align-items:flex-start}
+.loaded span{flex:1}
+.loaded button{background:none;border:0;font-size:18px;line-height:1;color:var(--dim);cursor:pointer;padding:0 4px}
 .brief-t{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;color:var(--ink)}
 .brief-t input{accent-color:var(--gold);width:16px;height:16px}
 .brief-note{display:none;font-size:12.5px;color:var(--dim);margin:14px 0 0}
@@ -160,15 +165,16 @@ body.brief .brief-note{display:block}
  table.sum td::before{content:attr(data-k);color:var(--dim);text-align:left;font-weight:400}
  .cards{grid-template-columns:1fr}.page{padding:22px 14px}}
 @page{size:A4;margin:13mm}
-@media print{#tip,.brief-t,.ios-hint,#install{display:none!important}.term{border:0}.cov{break-after:page}.track i{-webkit-print-color-adjust:exact;print-color-adjust:exact}.gaps,.tile.gap,.gapx b,.gapx i,.gaps li b{-webkit-print-color-adjust:exact;print-color-adjust:exact}.tbl-wrap table{min-width:0}body{background:#fff;font-size:12.5px}.page{padding:0;max-width:none}.rows,.tools,.hint.screen{display:none}.card,.oneline,table{background:#fff}tr.tot td{background:#f6efe1}h1{margin-top:10px}h2{break-after:avoid;margin-top:22px}.card .amt{font-size:18px}.pol{break-before:page;margin-top:0;border-top:0;padding-top:0}}
+@media print{#tip,.brief-t,.ios-hint,#install,.loaded{display:none!important}.term{border:0}.cov{break-after:page}.track i{-webkit-print-color-adjust:exact;print-color-adjust:exact}.gaps,.tile.gap,.gapx b,.gapx i,.gaps li b{-webkit-print-color-adjust:exact;print-color-adjust:exact}.tbl-wrap table{min-width:0}body{background:#fff;font-size:12.5px}.page{padding:0;max-width:none}.rows,.tools,.hint.screen{display:none}.card,.oneline,table{background:#fff}tr.tot td{background:#f6efe1}h1{margin-top:10px}h2{break-after:avoid;margin-top:22px}.card .amt{font-size:18px}.pol{break-before:page;margin-top:0;border-top:0;padding-top:0}}
 </style></head><body><div class="page">
 
 <div class="brand"><b>D<i>&amp;</i>P</b>夢想實現計畫・保單白話解說</div>
 
 <div class="rows" id="rows"></div>
 <p class="hint screen" id="prem-hint">身故、完全失能、祝壽金等項目會用到「年繳保費」計算，請填保單面頁上主約的年繳保費（不含附約）；沒填也能看其他項目。</p>
-<div class="tools"><button type="button" class="btn line" id="add">＋ 新增一張保單</button><span class="tools-r"><button type="button" class="btn line" id="install" hidden>加到主畫面</button><label class="brief-t"><input type="checkbox" id="brief"> 精簡版</label><button type="button" class="btn" onclick="window.print()">列印／存成 PDF</button></span></div>
+<div class="tools"><span class="tools-l"><button type="button" class="btn line" id="add">＋ 新增一張保單</button><button type="button" class="btn line sm" id="save" title="把這組保單存成檔案，下次可以再開啟">存檔</button><button type="button" class="btn line sm" id="open" title="開啟之前存的檔案">開啟</button><button type="button" class="btn line sm" id="clear" title="清空所有輸入，換下一位客戶">清空</button><input type="file" id="file" accept=".json,application/json" hidden></span><span class="tools-r"><button type="button" class="btn line" id="install" hidden>加到主畫面</button><label class="brief-t"><input type="checkbox" id="brief"> 精簡版</label><button type="button" class="btn" onclick="window.print()">列印／存成 PDF</button></span></div>
 
+<div id="msg"></div>
 <div id="out"></div>
 
 </div>
@@ -238,9 +244,9 @@ body.brief .brief-note{display:block}
  function payText(x){ return x.payYears ? x.payYears + ' 年' : (x.o.x && x.o.x.pay) ? x.o.x.pay + ' 年' : (x.p.payLabel || '依保單') }
 
  var seq = 0;
- function addRow(copyFrom){
+ function addRow(copyFrom, data){
    if (!P.length) return;
-   var id = ++seq, co = copyFrom ? copyFrom.querySelector('.f-co').value : companies[0];
+   var id = ++seq, co = data && companies.indexOf(data.co) >= 0 ? data.co : copyFrom ? copyFrom.querySelector('.f-co').value : companies[0];
    var div = document.createElement('form');
    div.className = 'pick'; div.setAttribute('onsubmit','return false');
    div.innerHTML = '<div class="no"></div>'
@@ -286,7 +292,65 @@ body.brief .brief-note{display:block}
    div.querySelectorAll('input').forEach(function(i){ i.addEventListener('input', render) });
    div.querySelector('.del').addEventListener('click', function(){ div.remove(); render(); });
    fillProd();
+   if (data){
+     var idx = P.findIndex(function(p){ return p.id === data.id });
+     if (idx >= 0 && P[idx].company === div.querySelector('.f-co').value && idx !== +prod.value){ prod.value = idx; defaults(); }
+     var set = function(sel, v){ if (v != null && v !== '') div.querySelector(sel).value = v };
+     set('.f-sum', data.sum); set('.f-prem', data.prem); set('.f-age', data.age); set('.f-start', data.start); set('.f-year', data.year);
+     div.querySelectorAll('.f-x').forEach(function(i){ var v = (data.x || {})[i.dataset.k]; if (v == null) return; if (i.type === 'checkbox') i.checked = !!v; else i.value = v; });
+     syncYear(); render();
+   }
  }
+
+ /* 存檔／開啟／清空：資料只存成使用者電腦裡的檔案，不放在瀏覽器或網路上 */
+ function rowData(r){
+   var p = P[+r.querySelector('.f-prod').value], x = {};
+   r.querySelectorAll('.f-x').forEach(function(i){ x[i.dataset.k] = i.type === 'checkbox' ? i.checked : i.value });
+   var v = function(sel){ return r.querySelector(sel).value };
+   return { id:p.id, co:p.company, name:p.name, code:p.code, sum:v('.f-sum'), prem:v('.f-prem'), age:v('.f-age'), start:v('.f-start'), year:v('.f-year'), x:x };
+ }
+ function stamp(){ var d = new Date(); return d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') }
+ function showMsg(html){ $('msg').innerHTML = html ? '<div class="loaded"><span>'+html+'</span><button type="button" aria-label="關閉">×</button></div>' : ''; var b = $('msg').querySelector('button'); if (b) b.addEventListener('click', function(){ showMsg('') }); }
+ function saveFile(){
+   var data = { app:'policy-explain', ver:1, savedAt:today(), rows:Array.prototype.map.call($('rows').querySelectorAll('.pick'), rowData) };
+   var text = JSON.stringify(data, null, 1), name = '保單組合_' + stamp() + '.json';
+   if (window.showSaveFilePicker){
+     window.showSaveFilePicker({ suggestedName:name, types:[{ description:'保單組合', accept:{'application/json':['.json']} }] })
+       .then(function(h){ return h.createWritable().then(function(w){ return w.write(text).then(function(){ return w.close() }) }).then(function(){ showMsg('已存檔：' + esc(h.name)) }) })
+       .catch(function(e){ if (e && e.name !== 'AbortError') download(text, name) });
+   } else download(text, name);
+ }
+ function download(text, name){
+   var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:'application/json'})); a.download = name;
+   document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove() }, 1000);
+   showMsg('已存檔：' + esc(name) + '（在瀏覽器的「下載」資料夾）');
+ }
+ function loadData(data){
+   if (!data || data.app !== 'policy-explain' || !Array.isArray(data.rows) || !data.rows.length) throw new Error('bad');
+   var miss = data.rows.filter(function(r){ return !P.some(function(p){ return p.id === r.id }) });
+   var ok = data.rows.filter(function(r){ return miss.indexOf(r) < 0 });
+   if (!ok.length) throw new Error('none');
+   $('rows').innerHTML = '';
+   ok.forEach(function(r){ addRow(null, r) });
+   var m = '已開啟 ' + ok.length + ' 張保單' + (data.savedAt ? '（' + esc(data.savedAt) + ' 存檔）' : '') + '。';
+   if (data.savedAt && data.savedAt !== today()) m += '年齡是存檔當時填的，如果已經過了生日請記得更新。';
+   if (miss.length) m += '<br>以下商品資料庫裡找不到，沒有載入：' + miss.map(function(r){ return esc((r.name || r.id) + (r.code ? '（' + r.code + '）' : '')) }).join('、');
+   showMsg(m);
+ }
+ function clearAll(){
+   if (!confirm('確定要清空所有輸入嗎？沒有存檔的內容會消失。')) return;
+   $('rows').innerHTML = ''; showMsg(''); addRow();
+   window.scrollTo(0, 0);
+ }
+ $('save').addEventListener('click', saveFile);
+ $('open').addEventListener('click', function(){ $('file').value = ''; $('file').click() });
+ $('file').addEventListener('change', function(){
+   var f = this.files[0]; if (!f) return;
+   f.text().then(function(t){ loadData(JSON.parse(t)) }).catch(function(e){
+     showMsg(e && e.message === 'none' ? '這個檔案裡的商品，資料庫裡都找不到。' : '無法開啟：這不是保單解說存的檔案，或檔案已損壞。');
+   });
+ });
+ $('clear').addEventListener('click', clearAll);
 
  function readRows(){
    return Array.prototype.map.call($('rows').querySelectorAll('.pick'), function(r){
