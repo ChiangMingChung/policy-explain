@@ -26,6 +26,15 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","
 .pick select,.pick input{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:2px}
 .pick input[readonly]{background:#f7f4ee;color:var(--dim)}
 .pick select:focus,.pick input:focus{outline:2px solid var(--gold-bg);border-color:var(--gold)}
+.combo{position:relative}
+.combo .f-q{padding-right:30px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%236b6f76' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center}
+.combo-list{position:absolute;left:0;right:0;top:100%;z-index:30;margin:2px 0 0;padding:4px 0;list-style:none;background:#fff;border:1px solid var(--gold);max-height:340px;overflow:auto;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.combo-list li{padding:7px 12px;cursor:pointer;line-height:1.45;font-size:14.5px}
+.combo-list li small{display:block;color:var(--dim);font-size:12px}
+.combo-list li.on{background:var(--gold-bg)}
+.combo-list li.sel{border-left:3px solid var(--gold);padding-left:9px}
+.combo-list li.grp{cursor:default;font-size:12px;letter-spacing:.12em;color:var(--gold);padding:8px 12px 2px}
+.combo-list li.none{color:var(--dim);cursor:default;font-size:13.5px}
 .pick .unit{position:relative}
 .pick .unit span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:13px;pointer-events:none}
 .pick .unit input{padding-right:34px}
@@ -243,6 +252,19 @@ body.brief .brief-note{display:block}
  }
  function payText(x){ return x.payYears ? x.payYears + ' 年' : (x.o.x && x.o.x.pay) ? x.o.x.pay + ' 年' : (x.p.payLabel || '依保單') }
 
+ /* 搜尋用：全形轉半形、去空白、不分大小寫；多個關鍵字要全部符合 */
+ function norm(s){ return String(s || '').replace(/[\uff01-\uff5e]/g, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xfee0) }).replace(/臺/g, '台').toLowerCase().replace(/[\s\u3000]+/g, '') }
+ var HAY = P.map(function(p){ return norm([p.name, p.code, p.type, p.company, p.companyAlias || ''].join('|')) });
+ function searchProducts(term){
+   var words = String(term).split(/[\s\u3000]+/).map(norm).filter(Boolean), all = norm(term);
+   if (!words.length) return [];
+   return P.map(function(p, i){ return i }).filter(function(i){ return words.every(function(w){ return HAY[i].indexOf(w) >= 0 }) }).map(function(i){
+     var code = norm(P[i].code), name = norm(P[i].name), r = 9;
+     if (code === all) r = 0; else if (code.indexOf(all) === 0) r = 1; else if (name.indexOf(all) === 0) r = 2; else if (name.indexOf(all) >= 0) r = 3; else if (code.indexOf(all) >= 0) r = 4;
+     return [r, i];
+   }).sort(function(a, b){ return a[0] - b[0] || a[1] - b[1] }).map(function(a){ return a[1] });
+ }
+
  var seq = 0;
  function addRow(copyFrom, data){
    if (!P.length) return;
@@ -251,7 +273,7 @@ body.brief .brief-note{display:block}
    div.className = 'pick'; div.setAttribute('onsubmit','return false');
    div.innerHTML = '<div class="no"></div>'
      + '<div class="wide co-cell"><label for="co'+id+'">保險公司</label><select class="f-co" id="co'+id+'">'+coOptions(co)+'</select></div>'
-     + '<div class="wide pr-cell"><label for="pr'+id+'">商品</label><select class="f-prod" id="pr'+id+'"></select></div>'
+     + '<div class="wide pr-cell"><label for="q'+id+'">商品</label><div class="combo"><input class="f-q" id="q'+id+'" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ql'+id+'" placeholder="輸入名稱或代號，例如 守安康、CAC9"><ul class="combo-list" id="ql'+id+'" role="listbox" hidden></ul><select class="f-prod" hidden tabindex="-1" aria-hidden="true"></select></div></div>'
      + '<div class="sum-cell"><label for="su'+id+'" class="sum-l">保額</label><div class="unit"><input class="f-sum" id="su'+id+'" type="number" min="0" step="1" inputmode="decimal"><span class="sum-u">萬</span></div></div>'
      + '<div><label for="pm'+id+'">主約年繳保費</label><div class="unit"><input class="f-prem" id="pm'+id+'" type="number" min="0" step="100" inputmode="numeric" placeholder="選填"><span>元</span></div></div>'
      + '<div><label for="ag'+id+'">被保險人年齡</label><div class="unit"><input class="f-age" id="ag'+id+'" type="number" min="0" max="110" step="1" inputmode="numeric" placeholder="選填"><span>歲</span></div></div>'
@@ -271,6 +293,7 @@ body.brief .brief-note{display:block}
    function fillProd(){ var first = P.findIndex(function(p){return p.company===div.querySelector('.f-co').value}); prod.innerHTML = prodOptions(div.querySelector('.f-co').value, first); defaults(); }
    function defaults(){
      var p = P[+prod.value]; if (!p) return;
+     setQ();
      var sf = p.sumField || { label:'保額', unit:'萬' };
      div.querySelector('.sum-l').textContent = sf.label; div.querySelector('.sum-u').textContent = sf.unit;
      div.querySelector('.sum-cell').style.display = p.noSum ? 'none' : '';
@@ -289,7 +312,71 @@ body.brief .brief-note{display:block}
    }
    div.querySelector('.f-co').addEventListener('change', fillProd);
    prod.addEventListener('change', defaults);
-   div.querySelectorAll('input').forEach(function(i){ i.addEventListener('input', render) });
+   div.querySelectorAll('input:not(.f-q)').forEach(function(i){ i.addEventListener('input', render) });
+
+   /* 商品搜尋：打名稱、代號、類型或公司都可以，跨公司搜尋 */
+   var q = div.querySelector('.f-q'), ql = div.querySelector('.combo-list'), hits = [], act = -1;
+   function label(p){ return p.name + '（' + p.code + '）' }
+   function setQ(){ var p = P[+prod.value]; q.value = p ? label(p) : '' }
+   function openList(term){
+     var list = norm(term) ? searchProducts(term) : null, h = '', cur = +prod.value;
+     hits = [];
+     if (list){
+       if (!list.length) h = '<li class="none">找不到「' + esc(term.trim()) + '」，資料庫裡還沒有這張商品。</li>';
+       list.forEach(function(i){ hits.push(i); h += optHtml(i, hits.length - 1, cur, true) });
+     } else {
+       var last = '';
+       companies.forEach(function(c){
+         P.forEach(function(p, i){
+           if (p.company !== c) return;
+           var g = (companies.length > 1 ? c + '・' : '') + p.type.replace(/（.*$/, '');
+           if (g !== last){ h += '<li class="grp" role="presentation">' + esc(g) + '</li>'; last = g }
+           hits.push(i); h += optHtml(i, hits.length - 1, cur, false);
+         });
+       });
+     }
+     ql.innerHTML = h; ql.hidden = false; q.setAttribute('aria-expanded', 'true');
+     setAct(list ? (hits.length ? 0 : -1) : hits.indexOf(cur));
+   }
+   function optHtml(i, n, cur, showType){
+     var p = P[i];
+     return '<li role="option" id="ql' + id + '_' + n + '" data-n="' + n + '" class="' + (i === cur ? 'sel' : '') + '" aria-selected="' + (i === cur) + '">' + esc(label(p))
+       + (showType ? '<small>' + esc(p.type) + (companies.length > 1 ? '・' + esc(p.company) : '') + '</small>' : '') + '</li>';
+   }
+   function setAct(n){
+     var items = ql.querySelectorAll('li[data-n]'), on = items[n]; act = n;
+     items.forEach(function(li){ li.classList.toggle('on', +li.dataset.n === n) });
+     if (on){
+       q.setAttribute('aria-activedescendant', on.id);
+       var top = on.offsetTop, bot = top + on.offsetHeight;
+       if (top < ql.scrollTop) ql.scrollTop = top - 4; else if (bot > ql.scrollTop + ql.clientHeight) ql.scrollTop = bot - ql.clientHeight + 4;
+     } else q.removeAttribute('aria-activedescendant');
+   }
+   function closeList(){ ql.hidden = true; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); act = -1 }
+   function pickHit(n){
+     var i = hits[n]; if (i == null) return;
+     var p = P[i], co = div.querySelector('.f-co');
+     closeList();
+     if (i === +prod.value){ setQ(); return }
+     if (co.value !== p.company){ co.value = p.company; prod.innerHTML = prodOptions(p.company, i) }
+     prod.value = i; defaults();
+   }
+   q.addEventListener('focus', function(){ q.select(); openList('') });
+   q.addEventListener('click', function(){ if (ql.hidden) openList('') });
+   q.addEventListener('input', function(){ openList(q.value) });
+   q.addEventListener('keydown', function(e){
+     if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+       e.preventDefault(); if (ql.hidden){ openList(''); return }
+       var m = hits.length; if (!m) return;
+       setAct(act < 0 ? 0 : (act + (e.key === 'ArrowDown' ? 1 : m - 1)) % m);
+     } else if (e.key === 'Enter'){ e.preventDefault(); if (!ql.hidden && act >= 0) pickHit(act) }
+     else if (e.key === 'Escape'){ if (!ql.hidden){ e.preventDefault(); closeList(); setQ(); q.select() } }
+     else if (e.key === 'Tab'){ if (!ql.hidden && act >= 0 && norm(q.value) && q.value !== label(P[+prod.value])) pickHit(act); else { closeList(); setQ() } }
+   });
+   q.addEventListener('blur', function(){ setTimeout(function(){ if (document.activeElement !== q){ closeList(); setQ() } }, 120) });
+   ql.addEventListener('mousedown', function(e){ e.preventDefault() });
+   ql.addEventListener('click', function(e){ var li = e.target.closest('li[data-n]'); if (li) pickHit(+li.dataset.n) });
+   ql.addEventListener('mousemove', function(e){ var li = e.target.closest('li[data-n]'); if (li && +li.dataset.n !== act) setAct(+li.dataset.n) });
    div.querySelector('.del').addEventListener('click', function(){ div.remove(); render(); });
    fillProd();
    if (data){
