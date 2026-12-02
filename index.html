@@ -38,6 +38,14 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","
 .pick .unit{position:relative}
 .pick .unit span{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--dim);font-size:13px;pointer-events:none}
 .pick .unit input{padding-right:34px}
+.att{grid-column:1/-1;display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding-top:10px;border-top:1px dashed var(--line)}
+.att[hidden]{display:none}
+.pick .att label{margin:0;color:var(--ink);font-size:14px}
+.pick .att select{width:auto;min-width:280px;max-width:100%}
+.att-h{font-size:12.5px;color:var(--dim)}
+.pick.is-rider{border-left:3px solid var(--gold);margin-left:22px}
+table.ov tr.child td{background:#fdfcf9}
+table.ov .sub{color:var(--gold);margin-right:2px}
 .ext{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;padding-top:10px;border-top:1px dashed var(--line)}
 .ext>div{flex:1 1 200px;max-width:260px}
 .xchk{display:flex !important;align-items:center;gap:8px;font-size:14px !important;color:var(--ink) !important;padding:8px 0;cursor:pointer}
@@ -168,6 +176,8 @@ body.brief .brief-note{display:block}
  table.tot-t th:first-child{background:#f4efe4}
  table.tot-t th,table.tot-t td{padding:7px 6px}
  table.tot-t td.num,table.tot-t th.num{font-size:13px;min-width:104px}
+ .pick.is-rider{margin-left:10px}
+ .pick .att select{min-width:0;width:100%}
  .pick{grid-template-columns:1fr 1fr}.pick .wide{grid-column:1/-1}.pick .del-cell{grid-column:2;justify-self:end}
  table.sum,table.sum tbody,table.sum tr,table.sum td{display:block;width:100%}table.sum tr:first-child{display:none}
  table.sum td{border-top:0;display:flex;justify-content:space-between;gap:12px;text-align:right}table.sum tr:nth-child(2) td:first-child{border-top:1px solid var(--line)}
@@ -265,12 +275,32 @@ body.brief .brief-note{display:block}
    }).sort(function(a, b){ return a[0] - b[0] || a[1] - b[1] }).map(function(a){ return a[1] });
  }
 
+ /* 附約／附加條款：要掛在別張保單上。附約掛主約；附加條款可以掛主約或附約（依條款指定的商品） */
+ function kindOf(p){ return /附加條款/.test(p.name) ? '附加條款' : /附約/.test(p.name) ? '附約' : '' }
+ function canAttach(child, parent){ var k = kindOf(child), kp = kindOf(parent); if (child.attachTo === 'rider') return kp === '附約'; return k === '附約' ? !kp : k === '附加條款' ? kp !== '附加條款' : false }
+ function rowProd(r){ return P[+r.querySelector('.f-prod').value] }
+ /* 更新每張附約的「附加在」選單；沒指定過的，預設掛在它上面最近的一張可附加保單 */
+ function refreshAttach(rows){
+   rows.forEach(function(r, i){
+     var p = rowProd(r), k = kindOf(p), att = r.querySelector('.att'), sel = r.querySelector('.f-att'), opts = [];
+     rows.forEach(function(r2, j){ var p2 = rowProd(r2); if (j !== i && canAttach(p, p2)) opts.push([r2.dataset.uid, '保單 ' + (j+1) + '：' + p2.name + '（' + p2.code + '）', j]) });
+     if (!k || !opts.length){ att.hidden = true; sel.innerHTML = ''; r.dataset.att = ''; r.classList.remove('is-rider'); return }
+     var cur = r.dataset.att || '';
+     if (cur && !opts.some(function(o){ return o[0] === cur })){ cur = ''; r.dataset.manual = '1' }  /* 原本掛的保單刪掉了：保持不指定，不自動改掛別張 */
+     if (!cur && !r.dataset.manual){ var prev = opts.filter(function(o){ return o[2] < i }); if (prev.length) cur = prev[prev.length-1][0] }
+     r.dataset.att = cur;
+     sel.innerHTML = '<option value="">（不指定）</option>' + opts.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>' }).join('');
+     att.querySelector('.att-h').textContent = k === '附約' ? '附約要加在主約上；主約終止，附約也跟著終止。' : '附加條款要加在條款指定的保單上；那張保單終止，它也跟著終止。';
+     att.hidden = false; r.classList.toggle('is-rider', !!cur);
+   });
+ }
+
  var seq = 0;
  function addRow(copyFrom, data){
    if (!P.length) return;
    var id = ++seq, co = data && companies.indexOf(data.co) >= 0 ? data.co : copyFrom ? copyFrom.querySelector('.f-co').value : companies[0];
    var div = document.createElement('form');
-   div.className = 'pick'; div.setAttribute('onsubmit','return false');
+   div.className = 'pick'; div.setAttribute('onsubmit','return false'); div.dataset.uid = id;
    div.innerHTML = '<div class="no"></div>'
      + '<div class="wide co-cell"><label for="co'+id+'">保險公司</label><select class="f-co" id="co'+id+'">'+coOptions(co)+'</select></div>'
      + '<div class="wide pr-cell"><label for="q'+id+'">商品</label><div class="combo"><input class="f-q" id="q'+id+'" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ql'+id+'" placeholder="輸入名稱或代號，例如 守安康、CAC9"><ul class="combo-list" id="ql'+id+'" role="listbox" hidden></ul><select class="f-prod" hidden tabindex="-1" aria-hidden="true"></select></div></div>'
@@ -280,6 +310,7 @@ body.brief .brief-note{display:block}
      + '<div><label for="st'+id+'">投保日期</label><input class="f-start" id="st'+id+'" type="date" title="選填；還沒投保就留空。填了會自動算出目前第幾年"></div>'
      + '<div><label for="yr'+id+'">目前第幾年</label><div class="unit"><input class="f-year" id="yr'+id+'" type="number" min="1" max="90" step="1" inputmode="numeric"><span>年</span></div></div>'
      + '<div class="del-cell"><button type="button" class="del" aria-label="刪除這張保單" title="刪除這張保單">×</button></div>'
+     + '<div class="att" hidden><label for="at'+id+'">附加在</label><select class="f-att" id="at'+id+'"></select><span class="att-h"></span></div>'
      + '<div class="ext"></div>';
    $('rows').appendChild(div);
    var prod = div.querySelector('.f-prod'), yr = div.querySelector('.f-year'), st = div.querySelector('.f-start');
@@ -378,6 +409,7 @@ body.brief .brief-note{display:block}
    ql.addEventListener('click', function(e){ var li = e.target.closest('li[data-n]'); if (li) pickHit(+li.dataset.n) });
    ql.addEventListener('mousemove', function(e){ var li = e.target.closest('li[data-n]'); if (li && +li.dataset.n !== act) setAct(+li.dataset.n) });
    div.querySelector('.del').addEventListener('click', function(){ div.remove(); render(); });
+   div.querySelector('.f-att').addEventListener('change', function(){ div.dataset.att = this.value; div.dataset.manual = '1'; render(); });
    fillProd();
    if (data){
      var idx = P.findIndex(function(p){ return p.id === data.id });
@@ -399,7 +431,11 @@ body.brief .brief-note{display:block}
  function stamp(){ var d = new Date(); return d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0') }
  function showMsg(html){ $('msg').innerHTML = html ? '<div class="loaded"><span>'+html+'</span><button type="button" aria-label="關閉">×</button></div>' : ''; var b = $('msg').querySelector('button'); if (b) b.addEventListener('click', function(){ showMsg('') }); }
  function saveFile(){
-   var data = { app:'policy-explain', ver:1, savedAt:today(), rows:Array.prototype.map.call($('rows').querySelectorAll('.pick'), rowData) };
+   var rs = Array.prototype.slice.call($('rows').querySelectorAll('.pick'));
+   var data = { app:'policy-explain', ver:1, savedAt:today(), rows:rs.map(function(r){
+     var d = rowData(r), j = rs.findIndex(function(r2){ return r.dataset.att && r2.dataset.uid === r.dataset.att });
+     d.att = j >= 0 ? j : null; if (r.dataset.manual) d.attManual = true; return d;
+   }) };
    var text = JSON.stringify(data, null, 1), name = '保單組合_' + stamp() + '.json';
    if (window.showSaveFilePicker){
      window.showSaveFilePicker({ suggestedName:name, types:[{ description:'保單組合', accept:{'application/json':['.json']} }] })
@@ -418,7 +454,14 @@ body.brief .brief-note{display:block}
    var ok = data.rows.filter(function(r){ return miss.indexOf(r) < 0 });
    if (!ok.length) throw new Error('none');
    $('rows').innerHTML = '';
-   ok.forEach(function(r){ addRow(null, r) });
+   var els = [];
+   data.rows.forEach(function(r, k){ if (miss.indexOf(r) < 0){ addRow(null, r); var all = $('rows').querySelectorAll('.pick'); els[k] = all[all.length-1] } });
+   data.rows.forEach(function(r, k){
+     var el = els[k]; if (!el) return;
+     if (r.att != null && els[r.att]){ el.dataset.att = els[r.att].dataset.uid; el.dataset.manual = '1' }
+     else if (r.attManual){ el.dataset.att = ''; el.dataset.manual = '1' }
+   });
+   render();
    var m = '已開啟 ' + ok.length + ' 張保單' + (data.savedAt ? '（' + esc(data.savedAt) + ' 存檔）' : '') + '。';
    if (data.savedAt && data.savedAt !== today()) m += '年齡是存檔當時填的，如果已經過了生日請記得更新。';
    if (miss.length) m += '<br>以下商品資料庫裡找不到，沒有載入：' + miss.map(function(r){ return esc((r.name || r.id) + (r.code ? '（' + r.code + '）' : '')) }).join('、');
@@ -440,7 +483,7 @@ body.brief .brief-note{display:block}
  $('clear').addEventListener('click', clearAll);
 
  function readRows(){
-   return Array.prototype.map.call($('rows').querySelectorAll('.pick'), function(r){
+   var list = Array.prototype.map.call($('rows').querySelectorAll('.pick'), function(r){
      var p = P[+r.querySelector('.f-prod').value];
      var sum = Math.max(0, +r.querySelector('.f-sum').value || 0) * ((p.sumField && p.sumField.mult) || 10000);
      var prem = Math.max(0, +r.querySelector('.f-prem').value || 0);
@@ -451,18 +494,26 @@ body.brief .brief-note{display:block}
      var av = r.querySelector('.f-age').value, age = av === '' ? null : Math.max(0, Math.floor(+av));
      var ended = age != null && p.endAge != null && age >= p.endAge;
      var c = p.calc({sum:sum, premium:prem, year:year, payYears:p.defaults.payYears, x:x, age:age});
-     return { p:p, o:{c:c, f:nf, sum:sum, year:year, premium:prem, x:x, age:age, ended:ended, start:si ? start : '', notYet:!!(si && si.notYet)}, payYears:p.defaults.payYears };
+     return { p:p, o:{c:c, f:nf, sum:sum, year:year, premium:prem, x:x, age:age, ended:ended, start:si ? start : '', notYet:!!(si && si.notYet)}, payYears:p.defaults.payYears, uid:r.dataset.uid, att:r.dataset.att || '', kind:kindOf(p), parent:null };
    });
+   var byUid = {};
+   list.forEach(function(x, i){ byUid[x.uid] = i });
+   list.forEach(function(x){ if (x.att && byUid[x.att] != null) x.parent = byUid[x.att] });
+   /* 被附加的保單終止，附約／附加條款也跟著終止（附加條款可能掛在附約上，所以多跑幾次） */
+   for (var pass = 0; pass < 3; pass++) list.forEach(function(x){ if (x.parent != null && list[x.parent].o.ended && !x.o.ended){ x.o.ended = true; x.o.endedBy = x.parent } });
+   return list;
  }
 
  function render(){
-   var rows = $('rows').querySelectorAll('.pick'), multi = rows.length > 1;
-   rows.forEach(function(r,i){ r.querySelector('.no').textContent = multi ? '保單 ' + (i+1) : ''; r.querySelector('.del').disabled = !multi; r.querySelector('.no').style.display = multi ? '' : 'none'; });
+   var rows = Array.prototype.slice.call($('rows').querySelectorAll('.pick')), multi = rows.length > 1;
+   refreshAttach(rows);
+   var noOf = {}; rows.forEach(function(r,i){ noOf[r.dataset.uid] = i + 1 });
+   rows.forEach(function(r,i){ r.querySelector('.no').textContent = multi ? '保單 ' + (i+1) + (r.dataset.att ? '・' + kindOf(rowProd(r)) + '，附加在保單 ' + noOf[r.dataset.att] : '') : ''; r.querySelector('.del').disabled = !multi; r.querySelector('.no').style.display = multi ? '' : 'none'; });
    if (!P.length){ $('out').innerHTML = '<p class="empty">資料庫裡還沒有商品。</p>'; return }
    var list = readRows(), h = '', tt = totals(list);
    h += coverage(list, tt);
    if (multi) h += overview(list, tt);
-   list.forEach(function(x,i){ h += policy(x, multi ? i+1 : 0) });
+   list.forEach(function(x,i){ h += policy(x, multi ? i+1 : 0, list) });
    h += '<div class="legal">本解說依保單資料與保險公司公開之條款整理，僅協助理解保障內容，實際保障範圍、給付金額與理賠結果，以保險公司核定及保單條款為準。</div>';
    $('out').innerHTML = h;
    addTerms($('out'));
@@ -526,11 +577,18 @@ body.brief .brief-note{display:block}
    return h + '</section>';
  }
 
+ /* 總覽表的順序：主約後面接著它的附約，附約後面接它的附加條款 */
+ function grouped(list){
+   var out = [];
+   function add(i, d){ out.push([i, d]); list.forEach(function(y, j){ if (y.parent === i) add(j, d + 1) }) }
+   list.forEach(function(x, i){ if (x.parent == null) add(i, 0) });
+   return out;
+ }
  function overview(list, tt){
    var h = '<h1>保單總覽</h1><p class="co">共 '+list.length+' 張保單・整理日期 '+today()+'</p>';
    var premKnown = list.every(function(x){return x.o.premium}), premSum = list.reduce(function(a,x){return a + x.o.premium},0);
    h += '<h2>手上的保單</h2><div class="tbl-wrap"><table class="ov"><tr><th></th><th>公司</th><th>商品</th><th class="num">保額</th><th class="num">年繳保費</th><th>繳費</th><th>目前</th></tr>'
-     + list.map(function(x,i){ return '<tr><td>'+(i+1)+'</td><td>'+esc(x.p.company)+'</td><td>'+esc(x.p.name)+'<small>'+esc(x.p.type)+'</small></td><td class="num">'+esc(sumText(x.p, x.o))+'</td><td class="num">'+(x.o.premium?nf(x.o.premium):'未填')+'</td><td>'+esc(payText(x))+'</td><td>'+esc(nowText(x.o))+'</td></tr>' }).join('')
+     + grouped(list).map(function(g){ var i = g[0], d = g[1], x = list[i]; return '<tr'+(d?' class="child"':'')+'><td>'+(i+1)+'</td><td>'+esc(x.p.company)+'</td><td>'+(d?'<span class="sub">'+'　'.repeat(d-1)+'└</span> ':'')+esc(x.p.name)+'<small>'+esc(x.p.type)+(d?'・附加在保單 '+(x.parent+1):'')+'</small></td><td class="num">'+esc(sumText(x.p, x.o))+'</td><td class="num">'+(x.o.premium?nf(x.o.premium):'未填')+'</td><td>'+esc(payText(x))+'</td><td>'+esc(nowText(x.o))+'</td></tr>' }).join('')
      + '<tr class="tot"><td></td><td colspan="3">每年保費合計</td><td class="num">'+(premSum?nf(premSum):'—')+(premKnown||!premSum?'':'<small>有保單未填保費</small>')+'</td><td colspan="2"></td></tr></table></div>';
    // 合計表
    var evs = tt.evs, T = tt.T;
@@ -552,13 +610,14 @@ body.brief .brief-note{display:block}
    return h;
  }
 
- function policy(x, no){
-   var p = x.p, o = x.o, h = '';
-   h += no ? '<section class="pol"><div class="pol-tag">保單 '+no+'</div>' : '<section>';
+ function policy(x, no, list){
+   var p = x.p, o = x.o, h = '', par = x.parent != null ? list[x.parent] : null;
+   h += no ? '<section class="pol"><div class="pol-tag">保單 '+no+(par ? '・'+x.kind+'，附加在保單 '+(x.parent+1)+'（'+esc(par.p.name)+'）' : '')+'</div>' : '<section>';
    h += '<h1>'+esc(p.name)+'</h1><p class="co">'+esc(p.company)+(p.companyAlias?'（'+esc(p.companyAlias)+'）':'')+'・'+esc(p.type)+(no?'':'・整理日期 '+today())+'</p>';
    h += '<h2>保單摘要</h2><table class="sum"><tr><th>商品</th><th>保額</th><th>繳費年期</th><th>保障到</th><th>主約年繳保費</th><th>目前</th></tr>'
       + '<tr><td data-k="商品">'+esc(p.name)+'（'+esc(p.code)+'）</td><td data-k="保額" class="num">'+esc(sumText(p, o))+'</td><td data-k="繳費年期">'+esc(payText(x))+'</td><td data-k="保障到">'+esc(p.coverTo||'—')+'</td><td data-k="主約年繳保費" class="num">'+(o.premium?nf(o.premium):'未填')+'</td><td data-k="目前">'+esc(nowText(o))+'</td></tr></table>';
-   if (o.ended) h += '<div class="ended"><b aria-hidden="true">!</b>被保險人 '+o.age+' 歲，這張保單在 '+p.endAge+' 歲的保單週年日已經終止，不列入保障總覽與合計。以下內容僅供參考。</div>';
+   if (o.ended && o.endedBy != null) h += '<div class="ended"><b aria-hidden="true">!</b>所附加的保單 '+(o.endedBy+1)+'（'+esc(list[o.endedBy].p.name)+'）已經終止，這張'+esc(x.kind)+'也跟著終止，不列入保障總覽與合計。以下內容僅供參考。</div>';
+   else if (o.ended) h += '<div class="ended"><b aria-hidden="true">!</b>被保險人 '+o.age+' 歲，這張保單在 '+p.endAge+' 歲的保單週年日已經終止，不列入保障總覽與合計。以下內容僅供參考。</div>';
    h += '<h2>一句話看懂這張保單</h2><div class="oneline">'+esc(p.oneLine(o))+'</div>';
    h += '<h2>什麼情況會賠、賠多少</h2><div class="cards">' + p.benefits(o).map(function(b){
      var st = b.state === 'now' ? '<span class="st now">目前適用</span>' : b.state === 'later' ? '<span class="st later">'+esc(b.stateText||'之後才適用')+'</span>' : b.state === 'past' ? '<span class="st past">'+esc(b.stateText||'已不適用')+'</span>' : '';

@@ -175,6 +175,7 @@ PRODUCTS.push({
 PRODUCTS.push({
   id: 'esun-godr4', company: '玉山人壽', companyAlias: '原三商美邦人壽',
   name: 'Go 罩一年期傷害失能附加條款', code: 'GODR4', version: '第四版',
+  attachTo: 'rider',  /* 條款第 1 條：只能附加在指定的附約上 */
   approval: '111/01/26 三品字第00020號函備查；115/09/16 金管保壽字第1150430516號函核准；115/12/01 玉山壽品字第1150000134號函備查',
   source: '玉山人壽官網條款 GODR4.pdf', type: '意外險（附加條款・一年期）', coverTo: '依所附加的保單', payLabel: '依所附加的保單',
   defaults: { sumWan: 3, payYears: null, year: 1 },
